@@ -1,0 +1,16 @@
+{
+  "name": "passe-plat",
+  "owner": {
+    "name": "yanlkm"
+  },
+  "plugins": [
+    {
+      "name": "passe-plat",
+      "source": "./plugin",
+      "description": "Relay between local Claude Code sessions and claude.ai: session status, final reports, remote instructions and permission answers."
+    }
+  ],
+  "metadata": {
+    "description": "passe-plat: relay between local Claude Code sessions and claude.ai"
+  }
+}

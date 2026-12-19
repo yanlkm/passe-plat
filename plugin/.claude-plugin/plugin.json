@@ -1,0 +1,46 @@
+{
+  "name": "passe-plat",
+  "version": "2.1.0",
+  "description": "Relay between local Claude Code sessions and claude.ai: session status, final reports, remote instructions and permission answers, through your own Cloudflare Worker.",
+  "author": {
+    "name": "yanlkm"
+  },
+  "repository": "https://github.com/yanlkm/passe-plat",
+  "engines": {
+    "claude-code": ">=2.1.353"
+  },
+  "userConfig": {
+    "relay_url": {
+      "type": "string",
+      "title": "Worker URL",
+      "description": "URL of your passe-plat Worker, such as https://passe-plat.<account>.workers.dev",
+      "required": true
+    },
+    "hook_token": {
+      "type": "string",
+      "title": "Hook token",
+      "description": "The HOOK_TOKEN secret you set when deploying the Worker",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "mcpServers": {
+    "relay": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/relay.mjs"
+      ],
+      "env": {
+        "RELAY_URL": "${user_config.relay_url}",
+        "RELAY_HOOK_TOKEN": "${user_config.hook_token}"
+      }
+    }
+  },
+  "channels": [
+    {
+      "server": "relay",
+      "displayName": "passe-plat"
+    }
+  ],
+  "license": "MIT"
+}

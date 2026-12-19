@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "passe-plat",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Secrets (prompted by the Deploy to Cloudflare button, or `wrangler secret put`):
+  //   HOOK_TOKEN    shared with the Claude Code plugin (hooks and channel)
+  //   OWNER_SECRET  typed once on the consent page when adding the claude.ai connector
+  // Optional: GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET + GITHUB_ALLOWED switch the owner check to GitHub.
+  // Optional vars: PUBLIC_URL (default: the request origin), RETENTION_DAYS (default 30),
+  //   STORE_REPORTS ("final" by default, "all" to keep every end of turn), TZ_DISPLAY.
+  // No resource ids here: `wrangler deploy` and the Deploy button create the KV namespace
+  // and the D1 database on the deploying account.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "observability": { "enabled": true },
+  "d1_databases": [{ "binding": "DB", "database_name": "passe-plat", "migrations_dir": "migrations" }],
+  // Daily purge (03:17 UTC) of rows older than RETENTION_DAYS.
+  "triggers": { "crons": ["17 3 * * *"] }
+}

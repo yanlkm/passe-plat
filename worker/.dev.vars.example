@@ -1,0 +1,4 @@
+# Secrets of a deployment (the Deploy to Cloudflare button prompts for these).
+# For local development, copy to .dev.vars; the test suites use test/*.vars instead.
+HOOK_TOKEN= # shared with the Claude Code plugin: openssl rand -hex 32
+OWNER_SECRET= # typed once on the claude.ai consent page: openssl rand -hex 32

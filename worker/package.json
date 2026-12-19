@@ -1,0 +1,34 @@
+{
+  "name": "passe-plat-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --persist-to .wrangler/state",
+    "deploy": "npm run db:migrations:apply && wrangler deploy",
+    "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
+    "typecheck": "tsc --noEmit",
+    "test": "sh test/run-all.sh"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "agents": "^0.37.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.176.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "HOOK_TOKEN": {
+        "description": "Shared with the Claude Code plugin (hooks and channel). Generate a random string using `openssl rand -hex 32`, and keep it: the plugin asks for it."
+      },
+      "OWNER_SECRET": {
+        "description": "Proves you are the owner when you add the claude.ai connector: you type it once on the consent page. Generate another random string using `openssl rand -hex 32` (16 characters at least)."
+      }
+    }
+  },
+  "license": "MIT"
+}
