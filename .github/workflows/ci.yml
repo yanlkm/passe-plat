@@ -1,4 +1,6 @@
-# Every suite runs offline: the Worker suites start two local workerd instances (worker/test/run-all.sh).
+# Every suite runs offline: the Worker suites start three local workerd instances (worker/test/run-all.sh, through
+# `npm test`), the plugin suites talk to a fake Worker on this machine. Same steps as ./verify.sh, except
+# `claude plugin validate`.
 name: CI
 on:
   push:
@@ -16,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test plugin/test/plugin.test.mjs
+      - run: node --test "plugin/test/*.test.mjs"
 
   worker:
     runs-on: ubuntu-latest

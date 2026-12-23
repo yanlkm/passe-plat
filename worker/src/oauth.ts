@@ -63,7 +63,7 @@ function servers(env: Env) {
       fetch(request, env, ctx) {
         if (!ctx.auth.scope.includes(SCOPE)) return insufficientScope(ctx.auth, [SCOPE]);
         const hosts = env.ALLOWED_HOSTNAMES?.split(",").map((h) => h.trim()).filter(Boolean);
-        return createMcpHandler(() => buildServer(env), hosts?.length ? { allowedHostnames: hosts } : {})(request, env, ctx);
+        return createMcpHandler(() => buildServer(env, { login: (ctx.props as Props | undefined)?.login, id: (ctx.props as Props | undefined)?.id, client: ctx.auth.clientId }), hosts?.length ? { allowedHostnames: hosts } : {})(request, env, ctx);
       },
     },
   });
@@ -149,6 +149,49 @@ async function githubUser(env: Env, code: string, verifier: string): Promise<{ i
   return typeof u.id === "number" && typeof u.login === "string" ? { id: u.id, login: u.login } : null;
 }
 
+/** Secret propriétaire : au plus tant d'essais par adresse dans la fenêtre ; le suivant est refusé sans être comparé. */
+const OWNER_TRIES = 5;
+const OWNER_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * À qui un essai est compté : l'adresse du client, ou son /64 en IPv6 (un abonné y dispose d'autant d'adresses
+ * qu'il veut). Une valeur qui n'a pas la forme d'une adresse IPv6 est prise telle quelle.
+ */
+export function triesKey(address: string | null): string {
+  const raw = (address ?? "inconnue").trim().toLowerCase().slice(0, 80);
+  // Une adresse IPv4 portée dans une adresse IPv6 (::ffff:192.0.2.1) : ses quatre premiers groupes sont communs à toutes.
+  if (!raw.includes(":") || raw.includes(".")) return raw;
+  const [head, tail, ...more] = raw.split("::");
+  if (more.length) return raw;
+  const groups = (part: string | undefined) => (part ? part.split(":") : []);
+  const [left, right] = [groups(head), groups(tail)];
+  const missing = tail === undefined ? 0 : 8 - left.length - right.length;
+  const all = [...left, ...Array.from({ length: Math.max(0, missing) }, () => "0"), ...right];
+  if (all.length !== 8 || (tail !== undefined && missing < 1) || !all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return raw;
+  return `${all.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
+/**
+ * Compte un essai AVANT toute comparaison, en une seule instruction SQL : des essais simultanés ne peuvent pas
+ * lire le même compte. Une fenêtre échue repart de un. Rend le rang de l'essai dans sa fenêtre.
+ * Au-delà de la limite, plus rien n'est écrit : la ligne s'arrête à limite + 1 et l'instruction ne rend aucune
+ * ligne (null : trop d'essais). Sinon chaque essai, sans aucun droit, coûterait une écriture D1, et une seule
+ * adresse pourrait épuiser le quota d'écritures du jour. Une erreur D1 est levée, pas confondue avec ce refus.
+ */
+async function countTry(env: Env, key: string, now: number): Promise<{ n: number; until: number } | null> {
+  return env.DB
+    .prepare(
+      `INSERT INTO owner_tries (key, n, until) VALUES (?1, 1, ?2)
+       ON CONFLICT(key) DO UPDATE SET
+         n = CASE WHEN owner_tries.until <= ?3 THEN 1 ELSE owner_tries.n + 1 END,
+         until = CASE WHEN owner_tries.until <= ?3 THEN ?2 ELSE owner_tries.until END
+       WHERE owner_tries.until <= ?3 OR owner_tries.n <= ?4
+       RETURNING n, until`,
+    )
+    .bind(key, now + OWNER_WINDOW_MS, now, OWNER_TRIES)
+    .first<{ n: number; until: number }>();
+}
+
 async function authorize(request: Request, env: Env, mode: "github" | "owner"): Promise<Response> {
   const oauth = servers(env).as.getOAuthApi(env);
   if (request.method === "GET") {
@@ -166,10 +209,32 @@ async function authorize(request: Request, env: Env, mode: "github" | "owner"): 
   }
   if (mode === "owner") {
     // Le secret est vérifié AVANT de consommer le consentement : une faute de frappe se corrige par « retour ».
+    // Limite d'essais, par adresse, comptée en base : l'essai est compté avant d'être comparé, le sixième de la
+    // fenêtre n'est même pas comparé, et à partir du septième plus rien n'est écrit. Pas de plafond toutes adresses
+    // confondues : n'importe qui pourrait alors fermer la porte au propriétaire.
+    const key = triesKey(request.headers.get("CF-Connecting-IP"));
+    const now = Date.now();
+    let tries: { n: number; until: number } | null;
+    try {
+      tries = await countTry(env, key, now);
+    } catch {
+      // Compteur indisponible : l'essai n'est pas comparé. Sans compte, la limite n'existerait plus.
+      console.log("oauth refusé : compteur d'essais du secret propriétaire indisponible");
+      return page("Connexion indisponible", "<p>Le compteur d'essais du secret propriétaire est indisponible : l'essai n'a pas été examiné. Réessaie dans un instant.</p>", 503, new Headers({ "Retry-After": "60" }));
+    }
+    if (!tries || tries.n > OWNER_TRIES) {
+      console.log("oauth refusé : trop d'essais du secret propriétaire");
+      // Compteur arrêté (aucune ligne rendue) : la fin de la fenêtre se lit, sans rien écrire ; illisible, la fenêtre entière.
+      const until = tries?.until ?? (await env.DB.prepare(`SELECT until FROM owner_tries WHERE key = ?1`).bind(key).first<{ until: number }>().catch(() => null))?.until ?? now + OWNER_WINDOW_MS;
+      const wait = Math.min(OWNER_WINDOW_MS / 60_000, Math.max(1, Math.ceil((until - now) / 60_000)));
+      return page("Trop d'essais", `<p>Trop d'essais du secret propriétaire depuis cette adresse. Réessaie dans ${wait} minute(s).</p>`, 429, new Headers({ "Retry-After": String(wait * 60) }));
+    }
     if (!(await sameSecret(String(form.get("secret") ?? ""), env.OWNER_SECRET ?? ""))) {
       console.log("oauth refusé : secret propriétaire incorrect");
       return page("Secret incorrect", "<p>Le secret propriétaire ne correspond pas. Reviens en arrière pour réessayer.</p>", 403);
     }
+    // Bon secret : le compteur d'essais de cette adresse repart de zéro. Sans effet sur la connexion s'il échoue.
+    await env.DB.prepare(`DELETE FROM owner_tries WHERE key = ?1`).bind(key).run().catch(() => {});
     const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,

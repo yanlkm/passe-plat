@@ -4,11 +4,11 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
-import { toolNames } from "./mcp-client.mjs";
+import { TOOLS, toolNames } from "./mcp-client.mjs";
+import { URL_ as BASE } from "./helpers.mjs";
 
-const BASE = process.env.RELAY_URL ?? "http://localhost:8787";
 const REDIRECT = "https://client.example/callback";
-const USERS = { "code-yan": { id: 4242, login: "Yan-Test" }, "code-intrus": { id: 666, login: "intrus" }, "code-sosie": { id: 999, login: "4242" } };
+const USERS = { "code-untel": { id: 4242, login: "Untel-Test" }, "code-intrus": { id: 666, login: "intrus" }, "code-sosie": { id: 999, login: "4242" } };
 let fake;
 const seen = { tokenBodies: [] };
 
@@ -104,7 +104,7 @@ test("découverte : 401 avec resource_metadata, métadonnées ressource et serve
 
 test("compte autorisé : consentement -> GitHub -> jeton -> /mcp ; rafraîchissement", async () => {
   const clientId = await register();
-  const b = await browse(clientId, "code-yan");
+  const b = await browse(clientId, "code-untel");
   assert.match(b.html, /Client &#60;b&#62;de test&#60;\/b&#62;/, "le nom du client est échappé");
   assert.match(b.html, /client\.example/);
   assert.equal(b.status, 302);
@@ -115,12 +115,12 @@ test("compte autorisé : consentement -> GitHub -> jeton -> /mcp ; rafraîchisse
   assert.ok(seen.tokenBodies.at(-1).code_verifier, "le verifier PKCE est envoyé à GitHub");
   const t = await exchange(clientId, code, b.verifier);
   assert.equal(t.status, 200, JSON.stringify(t.json));
-  assert.deepEqual(await mcpStatus(t.json.access_token), ["answer_permission", "last_report", "send_instruction", "status"]);
+  assert.deepEqual(await mcpStatus(t.json.access_token), TOOLS);
   // rafraîchissement
   const r = await fetch(`${BASE}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: t.json.refresh_token, client_id: clientId }) });
   assert.equal(r.status, 200);
   const fresh = (await r.json()).access_token;
-  assert.deepEqual(await mcpStatus(fresh), ["answer_permission", "last_report", "send_instruction", "status"]);
+  assert.deepEqual(await mcpStatus(fresh), TOOLS);
   // code rejoué : refusé, et l'octroi entier est révoqué (les jetons déjà émis ne valent plus rien)
   assert.notEqual((await exchange(clientId, code, b.verifier)).status, 200);
   const dead = await fetch(`${BASE}/mcp`, { method: "POST", headers: { authorization: `Bearer ${fresh}`, "content-type": "application/json" }, body: "{}" });
@@ -149,32 +149,32 @@ test("code GitHub invalide : access_denied", async () => {
 
 test("refus sur la page de consentement : access_denied sans passer par GitHub", async () => {
   const before = seen.tokenBodies.length;
-  const b = await browse(await register(), "code-yan", { decision: "deny" });
+  const b = await browse(await register(), "code-untel", { decision: "deny" });
   assert.equal(b.final.origin + b.final.pathname, REDIRECT);
   assert.equal(b.final.searchParams.get("error"), "access_denied");
   assert.equal(seen.tokenBodies.length, before);
 });
 
 test("formulaire rejoué sans le cookie du navigateur : refusé", async () => {
-  const b = await browse(await register(), "code-yan", { dropCookies: true });
+  const b = await browse(await register(), "code-untel", { dropCookies: true });
   assert.equal(b.status, 400);
 });
 
 test("callback rejoué (state à usage unique) ou sans cookie : refusé", async () => {
-  const b = await browse(await register(), "code-yan");
-  const again = await fetch(`${BASE}/callback?code=code-yan&state=${encodeURIComponent(b.ghState)}`, { redirect: "manual", headers: { cookie: b.jar.join("; ") } });
+  const b = await browse(await register(), "code-untel");
+  const again = await fetch(`${BASE}/callback?code=code-untel&state=${encodeURIComponent(b.ghState)}`, { redirect: "manual", headers: { cookie: b.jar.join("; ") } });
   assert.equal(again.status, 400);
-  const forged = await fetch(`${BASE}/callback?code=code-yan&state=inconnu`, { redirect: "manual" });
+  const forged = await fetch(`${BASE}/callback?code=code-untel&state=inconnu`, { redirect: "manual" });
   assert.equal(forged.status, 400);
 });
 
 test("jetons invalides sur /mcp : 401 ; mauvais verifier PKCE : refusé", async () => {
-  for (const tok of ["n-importe-quoi", "test-hook-token"]) {
+  for (const tok of ["n-importe-quoi", "test-hook-token-0123456789-abcdefghij"]) {
     const r = await fetch(`${BASE}/mcp`, { method: "POST", headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" }, body: "{}" });
     assert.equal(r.status, 401, tok);
   }
   const clientId = await register();
-  const b = await browse(clientId, "code-yan");
+  const b = await browse(clientId, "code-untel");
   const t = await exchange(clientId, b.final.searchParams.get("code"), "mauvais-verifier-mauvais-verifier-mauvais-verifier");
   assert.notEqual(t.status, 200);
 });

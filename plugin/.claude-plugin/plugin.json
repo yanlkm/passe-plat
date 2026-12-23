@@ -1,6 +1,6 @@
 {
   "name": "passe-plat",
-  "version": "2.1.0",
+  "version": "2.2.3",
   "description": "Relay between local Claude Code sessions and claude.ai: session status, final reports, remote instructions and permission answers, through your own Cloudflare Worker.",
   "author": {
     "name": "yanlkm"
@@ -22,6 +22,23 @@
       "description": "The HOOK_TOKEN secret you set when deploying the Worker",
       "required": true,
       "sensitive": true
+    },
+    "evidence_ceiling": {
+      "type": "string",
+      "title": "Evidence ceiling",
+      "description": "The most a remote instruction may get back as evidence at the end of its turn. light: counters only (no file name, no command). normal: file names, the diff without tests, the shell commands shortened. strict: the diff with tests, the commands in full. Secret and binary files never leave.",
+      "options": [
+        "light",
+        "normal",
+        "strict"
+      ],
+      "default": "light"
+    },
+    "evidence_projects": {
+      "type": "string",
+      "title": "Evidence ceiling per project",
+      "description": "One entry per project that needs another ceiling than the general one: <absolute project path>=<light|normal|strict>, such as /home/me/work/my-project=strict",
+      "multiple": true
     }
   },
   "mcpServers": {

@@ -7,3 +7,5 @@ node_modules/
 *.log
 !.dev.vars.example
 wrangler.prod.jsonc
+.revue/
+.claude/settings.local.json
